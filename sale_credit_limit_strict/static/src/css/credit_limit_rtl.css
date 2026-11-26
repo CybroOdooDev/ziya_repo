@@ -1,0 +1,14 @@
+/*
+ * Messages are "English paragraph + blank line + Arabic paragraph".
+ * `unicode-bidi: plaintext` makes every line (paragraph) pick its own
+ * direction from its first strong character, so Arabic lines are
+ * right-aligned and RTL while English lines stay left-aligned.
+ */
+.o_strict_credit_warning,
+.o_strict_credit_warning span,
+.o_dialog .modal-body .text-prewrap {
+    display: block;
+    white-space: pre-wrap;
+    unicode-bidi: plaintext;
+    text-align: start;
+}

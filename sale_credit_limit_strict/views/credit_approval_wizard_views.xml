@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_credit_approval_request_wizard_form" model="ir.ui.view">
+        <field name="name">sale.credit.approval.request.wizard.form</field>
+        <field name="model">sale.credit.approval.request.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Submit for Credit Approval">
+                <field name="currency_id" invisible="1"/>
+                <group>
+                    <group>
+                        <field name="order_id"/>
+                        <field name="partner_id"/>
+                    </group>
+                    <group>
+                        <field name="credit_limit"/>
+                        <field name="receivable"/>
+                        <field name="order_amount"/>
+                        <field name="excess"/>
+                    </group>
+                </group>
+                <group>
+                    <field name="level_id"/>
+                    <field name="reason" placeholder="Why should the credit limit be overridden for this order?"/>
+                </group>
+                <footer>
+                    <button name="action_submit" type="object" string="Submit for Approval"
+                            class="btn-primary" data-hotkey="q"/>
+                    <button string="Cancel" special="cancel" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_credit_approval_request_wizard" model="ir.actions.act_window">
+        <field name="name">Submit for Credit Approval</field>
+        <field name="res_model">sale.credit.approval.request.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <record id="view_credit_approval_decision_wizard_form" model="ir.ui.view">
+        <field name="name">sale.credit.approval.decision.wizard.form</field>
+        <field name="model">sale.credit.approval.decision.wizard</field>
+        <field name="arch" type="xml">
+            <form>
+                <field name="approval_id" invisible="1"/>
+                <field name="decision" invisible="1"/>
+                <group>
+                    <field name="note"
+                           required="decision == 'rejected'"
+                           placeholder="Comment (required when rejecting)"/>
+                </group>
+                <footer>
+                    <button name="action_submit" type="object" string="Confirm"
+                            class="btn-primary" data-hotkey="q"/>
+                    <button string="Cancel" special="cancel" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

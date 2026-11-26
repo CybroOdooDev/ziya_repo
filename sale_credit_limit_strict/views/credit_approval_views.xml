@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ============ Approval requests ============ -->
+    <record id="view_credit_approval_list" model="ir.ui.view">
+        <field name="name">sale.credit.approval.list</field>
+        <field name="model">sale.credit.approval</field>
+        <field name="arch" type="xml">
+            <list string="Credit Approvals" create="0"
+                  decoration-info="state == 'pending'"
+                  decoration-success="state == 'approved'"
+                  decoration-danger="state == 'rejected'"
+                  decoration-muted="state == 'cancelled'">
+                <field name="name"/>
+                <field name="create_date" string="Requested On"/>
+                <field name="order_id"/>
+                <field name="partner_id"/>
+                <field name="requested_by"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="excess"/>
+                <field name="level_id" optional="show"/>
+                <field name="state" widget="badge"
+                       decoration-info="state == 'pending'"
+                       decoration-success="state == 'approved'"
+                       decoration-danger="state == 'rejected'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_credit_approval_form" model="ir.ui.view">
+        <field name="name">sale.credit.approval.form</field>
+        <field name="model">sale.credit.approval</field>
+        <field name="arch" type="xml">
+            <form string="Credit Approval" create="0" delete="0">
+                <header>
+                    <button name="action_approve" type="object" string="Approve"
+                            class="btn-primary" invisible="not can_decide"/>
+                    <button name="action_reject" type="object" string="Reject"
+                            invisible="not can_decide"/>
+                    <field name="state" widget="statusbar"
+                           statusbar_visible="pending,approved"/>
+                </header>
+                <sheet>
+                    <field name="can_decide" invisible="1"/>
+                    <field name="currency_id" invisible="1"/>
+                    <div class="oe_title">
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group string="Request">
+                            <field name="order_id"/>
+                            <field name="partner_id"/>
+                            <field name="requested_by"/>
+                            <field name="create_date" string="Requested On"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                        </group>
+                        <group string="Credit Situation">
+                            <field name="credit_limit"/>
+                            <field name="receivable"/>
+                            <field name="order_amount"/>
+                            <field name="excess"/>
+                            <field name="level_id"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="reason"/>
+                        <field name="approver_ids" widget="many2many_tags"/>
+                    </group>
+                    <group string="Decision" invisible="state in ('pending', 'cancelled')">
+                        <field name="decided_by"/>
+                        <field name="decision_date"/>
+                        <field name="decision_note"/>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_credit_approval_search" model="ir.ui.view">
+        <field name="name">sale.credit.approval.search</field>
+        <field name="model">sale.credit.approval</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="order_id"/>
+                <field name="partner_id"/>
+                <field name="requested_by"/>
+                <filter name="my_approvals" string="Waiting for My Approval"
+                        domain="[('state', '=', 'pending'), ('approver_ids', 'in', [uid])]"/>
+                <filter name="pending" string="Pending"
+                        domain="[('state', '=', 'pending')]"/>
+                <filter name="my_requests" string="My Requests"
+                        domain="[('requested_by', '=', uid)]"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
+                    <filter name="group_partner" string="Customer" context="{'group_by': 'partner_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_credit_approval" model="ir.actions.act_window">
+        <field name="name">Credit Approvals</field>
+        <field name="res_model">sale.credit.approval</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_my_approvals': 1}</field>
+    </record>
+
+    <!-- ============ Approval hierarchy ============ -->
+    <record id="view_credit_approval_level_list" model="ir.ui.view">
+        <field name="name">sale.credit.approval.level.list</field>
+        <field name="model">sale.credit.approval.level</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="max_excess"/>
+                <field name="user_ids" widget="many2many_tags"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_credit_approval_level" model="ir.actions.act_window">
+        <field name="name">Credit Approval Levels</field>
+        <field name="res_model">sale.credit.approval.level</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Define who can approve credit limit overrides</p>
+            <p>Order the levels from the lowest authority (top) to the highest (bottom).
+            Each level can approve an excess up to its maximum; higher levels can also
+            approve everything below them.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_credit_approval" name="Credit Approvals"
+              parent="sale.sale_order_menu" action="action_credit_approval"
+              sequence="50"
+              groups="group_credit_limit_approver,sales_team.group_sale_manager"/>
+    <menuitem id="menu_credit_approval_level" name="Credit Approval Levels"
+              parent="sale.menu_sale_config" action="action_credit_approval_level"
+              sequence="50" groups="sales_team.group_sale_manager"/>
+</odoo>
