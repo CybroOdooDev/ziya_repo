@@ -97,14 +97,8 @@ class StockPicking(models.Model):
                 if not limit:
                     continue  # no limit configured
                 if (receivable + effective_amount) > limit:
-                    # An approved credit override also covers the delivery,
-                    # as long as the delivered value stays within the amount
-                    # that was approved.
-                    cur_rounding = picking.sale_id.company_id.currency_id.rounding
-                    approval = picking.sale_id._get_credit_approval('approved')
-                    if approval and float_compare(
-                            effective_amount, approval.order_amount,
-                            precision_rounding=cur_rounding) <= 0:
+                    # an approved credit override also covers the delivery
+                    if picking.sale_id._credit_override_approved():
                         continue
                     cur = picking.sale_id.company_id.currency_id
                     raise UserError(_(

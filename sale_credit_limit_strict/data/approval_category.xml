@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Creates the single "Credit Limit Override" Approval Type if missing.
+         Idempotent: runs on install and on every upgrade. -->
+    <function model="sale.order" name="_ensure_credit_override_category"/>
+</odoo>

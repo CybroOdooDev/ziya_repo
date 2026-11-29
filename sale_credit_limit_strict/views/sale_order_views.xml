@@ -10,36 +10,45 @@
                 <attribute name="class" add="o_strict_credit_warning" separator=" "/>
             </xpath>
 
-            <!-- Header button: submit for approval without trying to confirm first -->
+            <!-- Header button: submit for approval without trying to confirm -->
             <xpath expr="//header" position="inside">
                 <button name="action_request_credit_approval" type="object"
-                        string="Request Credit Approval"
-                        class="btn-secondary"
-                        invisible="state not in ('draft', 'sent') or not partner_credit_warning or credit_approval_state in ('pending', 'approved')"/>
+                        string="Submit for Approval"
+                        class="btn-primary"
+                        invisible="state not in ('draft', 'sent') or not partner_credit_warning or credit_approval_status in ('new', 'pending', 'approved')"/>
             </xpath>
 
-            <!-- Smart button -->
+            <!-- Smart button -> approval request(s) -->
             <xpath expr="//div[@name='button_box']" position="inside">
                 <button name="action_view_credit_approvals" type="object"
                         class="oe_stat_button" icon="fa-check-square-o"
                         invisible="credit_approval_count == 0">
                     <field name="credit_approval_count" widget="statinfo"
-                           string="Credit Approvals"/>
+                           string="Credit Approval"/>
                 </button>
             </xpath>
 
             <!-- Status banners -->
             <xpath expr="//sheet" position="before">
-                <field name="credit_approval_state" invisible="1"/>
+                <field name="credit_approval_status" invisible="1"/>
+                <div class="alert alert-secondary mb-0 o_strict_credit_warning" role="alert"
+                     invisible="state not in ('draft', 'sent') or credit_approval_status != 'new'">A credit limit approval request was created but not submitted yet. Open it from the Credit Approval button and click Submit.
+تم إنشاء طلب الموافقة على تجاوز حد الائتمان ولم يتم إرساله بعد. افتحه من زر الموافقة واضغط إرسال.</div>
                 <div class="alert alert-info mb-0 o_strict_credit_warning" role="alert"
-                     invisible="state not in ('draft', 'sent') or credit_approval_state != 'pending'">Credit limit approval is pending. The approvers have been notified.
-طلب الموافقة على تجاوز حد الائتمان قيد الانتظار. تم إشعار المعتمدين.</div>
+                     invisible="state not in ('draft', 'sent') or credit_approval_status != 'pending'">Credit limit approval request submitted: pending approval.
+تم إرسال طلب الموافقة على تجاوز حد الائتمان وهو قيد الانتظار.</div>
                 <div class="alert alert-success mb-0 o_strict_credit_warning" role="alert"
-                     invisible="state not in ('draft', 'sent') or credit_approval_state != 'approved'">Credit limit override approved. You can confirm this order.
+                     invisible="state not in ('draft', 'sent') or credit_approval_status != 'approved'">Credit limit override approved. You can confirm this order.
 تمت الموافقة على تجاوز حد الائتمان. يمكنك تأكيد هذا الأمر.</div>
                 <div class="alert alert-danger mb-0 o_strict_credit_warning" role="alert"
-                     invisible="state not in ('draft', 'sent') or credit_approval_state != 'rejected'">The credit limit override request was rejected. See the Credit Approvals button for details.
-تم رفض طلب تجاوز حد الائتمان. راجع زر الموافقات للتفاصيل.</div>
+                     invisible="state not in ('draft', 'sent') or credit_approval_status != 'refused'">The credit limit approval request was refused.
+تم رفض طلب الموافقة على تجاوز حد الائتمان.</div>
+                <div class="alert alert-warning mb-0 o_strict_credit_warning" role="alert"
+                     invisible="state not in ('draft', 'sent') or credit_approval_status != 'cancel'">The credit limit approval request was cancelled.
+تم إلغاء طلب الموافقة على تجاوز حد الائتمان.</div>
+                <div class="alert alert-warning mb-0 o_strict_credit_warning" role="alert"
+                     invisible="state not in ('draft', 'sent') or credit_approval_status != 'outdated'">The approved amount no longer covers this order (the total increased). Submit a new approval request.
+المبلغ المعتمد لم يعد يغطي هذا الأمر (ارتفع الإجمالي). أرسل طلب موافقة جديد.</div>
             </xpath>
         </field>
     </record>

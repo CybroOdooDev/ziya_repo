@@ -1,5 +1,3 @@
-from markupsafe import Markup
-
 from odoo import _, api, fields, models
 from odoo.exceptions import RedirectWarning, UserError
 from odoo.tools import float_compare, format_amount
@@ -7,6 +5,7 @@ from odoo.tools import float_compare, format_amount
 from .utils import ltr
 
 OVERRIDE_GROUP = 'sale_credit_limit_strict.group_credit_limit_override'
+CATEGORY_XMLID = 'sale_credit_limit_strict.approval_category_credit_override'
 
 
 class SaleOrder(models.Model):
@@ -25,139 +24,150 @@ class SaleOrder(models.Model):
         )
 
     # ------------------------------------------------------------------
-    # Credit-limit approval workflow (fields)
+    # Credit-limit override through the Approvals app
     # ------------------------------------------------------------------
-    credit_approval_ids = fields.One2many(
-        'sale.credit.approval', 'order_id', string="Credit Approvals")
+    # ------------------------------------------------------------------
+    # Approval status shown on the order (banner + smart button)
+    # ------------------------------------------------------------------
     credit_approval_count = fields.Integer(
-        compute='_compute_credit_approval_count')
-    credit_approval_state = fields.Selection([
-        ('none', "None"),
-        ('pending', "Pending"),
+        compute='_compute_credit_approval_info')
+    credit_approval_status = fields.Selection([
+        ('new', "Not submitted"),
+        ('pending', "Pending approval"),
         ('approved', "Approved"),
-        ('rejected', "Rejected"),
-    ], compute='_compute_credit_approval_state')
+        ('refused', "Refused"),
+        ('cancel', "Cancelled"),
+        ('outdated', "Approved amount exceeded"),
+    ], compute='_compute_credit_approval_info')
 
-    def _compute_credit_approval_count(self):
+    def _compute_credit_approval_info(self):
+        status_map = {
+            'new': 'new', 'pending': 'pending', 'refused': 'refused',
+            'cancel': 'cancel',
+        }
         for order in self:
-            order.credit_approval_count = len(order.sudo().credit_approval_ids)
-
-    @api.depends('credit_approval_ids.state', 'amount_total', 'currency_id',
-                 'date_order', 'partner_id')
-    def _compute_credit_approval_state(self):
-        for order in self:
-            requests = order.sudo().credit_approval_ids
+            requests = order._credit_approval_requests() if order.id \
+                else self.env['approval.request']
+            order.credit_approval_count = len(requests)
             if not requests:
-                order.credit_approval_state = 'none'
-            elif order._get_credit_approval('approved'):
-                order.credit_approval_state = 'approved'
-            elif order._get_credit_approval('pending'):
-                order.credit_approval_state = 'pending'
-            elif requests[0].state == 'rejected':  # latest first
-                order.credit_approval_state = 'rejected'
+                order.credit_approval_status = False
+            elif order._credit_override_approved():
+                order.credit_approval_status = 'approved'
+            elif requests[0].request_status == 'approved':
+                # approved, but the order total has grown since
+                order.credit_approval_status = 'outdated'
             else:
-                order.credit_approval_state = 'none'
+                order.credit_approval_status = status_map.get(
+                    requests[0].request_status, False)
 
-    # ------------------------------------------------------------------
-    # Credit-limit approval workflow (logic)
-    # ------------------------------------------------------------------
-    def _get_credit_approval(self, state):
-        """Latest request in ``state`` that still covers this order.
-
-        A request only covers the order for the same customer and as long as
-        the order total has not grown since the request, so editing an
-        approved order invalidates the approval.
-        """
+    def _credit_request_context(self, limit, receivable, order_amount):
+        """Defaults that pre-fill the Approvals request."""
         self.ensure_one()
-        amount = self._get_order_amount_company_currency()
-        rounding = self.company_id.currency_id.rounding
-        commercial = self.partner_id.commercial_partner_id
-        for request in self.sudo().credit_approval_ids:
-            if (request.state == state
-                    and request.partner_id == commercial
-                    and float_compare(amount, request.order_amount,
-                                      precision_rounding=rounding) <= 0):
-                return request
-        return self.env['sale.credit.approval']
+        cur = self.company_id.currency_id
+        context = {
+            'default_name': _("Credit limit override: %s", self.name),
+            'default_reference': self.name,
+            'default_amount': self.amount_total,
+            'default_partner_id': self.partner_id.commercial_partner_id.id,
+            'default_reason': _(
+                "Credit limit of %(limit)s for %(partner)s exceeded. "
+                "Receivable: %(rec)s + this order: %(amt)s = %(total)s.",
+                limit=format_amount(self.env, limit, cur),
+                partner=self.partner_id.commercial_partner_id.name,
+                rec=format_amount(self.env, receivable, cur),
+                amt=format_amount(self.env, order_amount, cur),
+                total=format_amount(self.env, receivable + order_amount, cur)),
+        }
+        category = self._credit_category()
+        if category:
+            context['default_category_id'] = category.id
+        return context
 
-    def _create_credit_approval_request(self, reason):
-        """Create the request, route it to the right approvers and notify
-        them. Returns the new request."""
+    def action_request_credit_approval(self):
+        """Header button: open the pre-filled Approvals request."""
         self.ensure_one()
-        if self.state not in ('draft', 'sent'):
-            raise UserError(_("Only quotations can be sent for approval."))
         exceeded, receivable, order_amount, limit = self._strict_credit_exceeded()
         if not exceeded:
             raise UserError(_(
                 "The credit limit is not exceeded by this order, so no "
                 "approval is needed."))
-        if self._get_credit_approval('pending'):
-            raise UserError(_(
-                "An approval request is already pending for this order."))
-        # a pending request for an older (smaller) amount is obsolete
-        self.sudo().credit_approval_ids._cancel()
-
-        excess = receivable + order_amount - limit
-        levels = self.env['sale.credit.approval.level']._get_eligible_levels(
-            self.company_id, excess)
-        approvers = levels.user_ids - self.env.user
-        if not approvers:
-            raise UserError(_(
-                "No credit-limit approver is configured for this amount "
-                "(other than yourself). Ask your administrator to set up "
-                "Sales > Configuration > Credit Approval Levels."))
-
-        request = self.env['sale.credit.approval'].sudo().create({
-            'order_id': self.id,
-            'partner_id': self.partner_id.commercial_partner_id.id,
-            'requested_by': self.env.user.id,
-            'reason': reason,
-            'credit_limit': limit,
-            'receivable': receivable,
-            'order_amount': order_amount,
-            'excess': excess,
-            'level_id': levels[0].id,
-            'approver_ids': [(6, 0, approvers.ids)],
-        })
-        request._notify_approvers()
-        self.message_post(body=Markup(
-            _("Credit limit approval requested (%(req)s) from: %(users)s")
-        ) % {'req': request.name, 'users': ', '.join(approvers.mapped('name'))})
-        return request
-
-    def action_request_credit_approval(self):
-        """Header button: open the 'submit for approval' dialog."""
-        self.ensure_one()
         action = self.env['ir.actions.act_window']._for_xml_id(
-            'sale_credit_limit_strict.action_credit_approval_request_wizard')
-        action['context'] = {'default_order_id': self.id}
+            'sale_credit_limit_strict.action_credit_override_request')
+        action['context'] = self._credit_request_context(
+            limit, receivable, order_amount)
         return action
 
     def action_view_credit_approvals(self):
         self.ensure_one()
-        action = self.env['ir.actions.act_window']._for_xml_id(
-            'sale_credit_limit_strict.action_credit_approval')
-        action['domain'] = [('order_id', '=', self.id)]
-        action['context'] = {'create': False}
+        requests = self._credit_approval_requests()
+        action = {
+            'type': 'ir.actions.act_window',
+            'name': _("Credit Limit Approvals"),
+            'res_model': 'approval.request',
+            'domain': [('id', 'in', requests.ids)],
+        }
+        if len(requests) == 1:
+            action.update(view_mode='form', res_id=requests.id)
+        else:
+            action.update(view_mode='list,form')
         return action
 
-    def _action_cancel(self):
-        self.sudo().credit_approval_ids._cancel()
-        return super()._action_cancel()
+    @api.model
+    def _ensure_credit_override_category(self):
+        """Create the "Credit Limit Override" Approval Type once (called from
+        the module data on install/upgrade). Approvers are added by the
+        administrator in Approvals > Configuration > Approval Types."""
+        if self.env.ref(CATEGORY_XMLID, raise_if_not_found=False):
+            return
+        Category = self.env['approval.category'].sudo()
+        vals = {
+            'name': "Credit Limit Override",
+            'has_reference': 'required',  # = the order number
+            'has_amount': 'required',     # = the order total
+            'approval_minimum': 1,
+        }
+        category = Category.create(
+            {k: v for k, v in vals.items() if k in Category._fields})
+        module, name = CATEGORY_XMLID.split('.')
+        self.env['ir.model.data'].sudo().create({
+            'module': module, 'name': name,
+            'model': 'approval.category', 'res_id': category.id,
+            'noupdate': True,
+        })
+
+    def _credit_category(self):
+        return self.env.ref(CATEGORY_XMLID, raise_if_not_found=False)
+
+    def _credit_approval_requests(self):
+        """Approvals requests whose Reference is this order's number, newest
+        first."""
+        self.ensure_one()
+        domain = [('reference', '=', self.name)]
+        category = self._credit_category()
+        if category:
+            domain.append(('category_id', '=', category.id))
+        return self.env['approval.request'].sudo().search(domain, order='id desc')
+
+    def _credit_override_approved(self):
+        """Return the approved request covering this order, if any.
+
+        An approval only covers the order while the order total does not
+        exceed the Amount that was approved (when the request has one).
+        """
+        self.ensure_one()
+        rounding = self.currency_id.rounding
+        for request in self._credit_approval_requests():
+            if request.request_status != 'approved':
+                continue
+            if not request.amount or float_compare(
+                    self.amount_total, request.amount,
+                    precision_rounding=rounding) <= 0:
+                return request
+        return self.env['approval.request']
 
     # ------------------------------------------------------------------
     # Feature 1: credit limit = receivable + current quotation
     # ------------------------------------------------------------------
-    def _get_order_amount_company_currency(self):
-        self.ensure_one()
-        company = self.company_id
-        return self.currency_id._convert(
-            self.amount_total,
-            company.currency_id,
-            company,
-            self.date_order or fields.Date.context_today(self),
-        )
-
     def _get_strict_credit_data(self):
         """Return (receivable, order_amount, limit) in company currency.
 
@@ -168,7 +178,12 @@ class SaleOrder(models.Model):
         company = self.company_id
         # sudo: salespeople may not have accounting access rights
         partner = self.partner_id.commercial_partner_id.with_company(company).sudo()
-        order_amount = self._get_order_amount_company_currency()
+        order_amount = self.currency_id._convert(
+            self.amount_total,
+            company.currency_id,
+            company,
+            self.date_order or fields.Date.context_today(self),
+        )
         if partner.use_partner_credit_limit:
             limit = partner.credit_limit
         else:
@@ -315,7 +330,7 @@ class SaleOrder(models.Model):
                     raise UserError(
                         self._pending_invoice_message(order.partner_id, pending))
 
-                # Feature 1: credit limit (overridable through approval)
+                # Feature 1: credit limit (overridable through Approvals)
                 if not order.company_id.account_use_credit_limit:
                     continue
                 exceeded, receivable, order_amount, limit = \
@@ -323,7 +338,7 @@ class SaleOrder(models.Model):
                 if not exceeded:
                     continue
 
-                approval = order._get_credit_approval('approved')
+                approval = order._credit_override_approved()
                 if approval:
                     approvals_used[order.id] = approval
                     continue
@@ -346,18 +361,16 @@ class SaleOrder(models.Model):
                     'total': ltr(fmt['total']),
                 }
 
-                waiting = order._get_credit_approval('pending')
-                if waiting:
+                last = order._credit_approval_requests()[:1]
+                if last and last.request_status == 'pending':
                     raise UserError(_(
                         "Cannot confirm %(order)s: the credit-limit approval "
-                        "request %(req)s is still pending. The approvers have "
-                        "been notified.", order=order.name, req=waiting.name,
+                        "request is still pending.", order=order.name,
                     ) + (
                         "\n\n"
                         "لا يمكن تأكيد %(order)s: طلب الموافقة على تجاوز حد "
-                        "الائتمان %(req)s ما زال قيد الانتظار. "
-                        "تم إشعار المعتمدين."
-                    ) % {'order': order.name, 'req': waiting.name})
+                        "الائتمان ما زال قيد الانتظار."
+                    ) % {'order': order.name})
 
                 message = _(
                     "Cannot confirm %(order)s: the credit limit of %(limit)s "
@@ -374,22 +387,22 @@ class SaleOrder(models.Model):
                     "يمكنك إرسال هذا الأمر للحصول على موافقة لتجاوز "
                     "حد الائتمان."
                 ) % fmt_ar
-
-                last = order.sudo().credit_approval_ids[:1]
-                if last and last.state == 'rejected':
+                if last and last.request_status == 'refused':
                     message += "\n\n" + _(
-                        "The last approval request was rejected by %(user)s: "
-                        "%(note)s", user=last.decided_by.name,
-                        note=last.decision_note or '-')
-                # RedirectWarning shows the message with an extra button that
-                # opens the "submit for approval" dialog.
+                        "The last approval request (%s) was refused.",
+                        last.name)
+
+                # RedirectWarning = message + a button that opens a new,
+                # pre-filled request in the Approvals app.
+                context = order._credit_request_context(
+                    limit, receivable, order_amount)
                 action = self.env.ref(
-                    'sale_credit_limit_strict.action_credit_approval_request_wizard')
+                    'sale_credit_limit_strict.action_credit_override_request')
                 raise RedirectWarning(
                     message,
                     action.id,
                     _("Submit for Approval") + " / إرسال للموافقة",
-                    additional_context={'default_order_id': order.id},
+                    additional_context=context,
                 )
 
         res = super().action_confirm()
@@ -397,7 +410,6 @@ class SaleOrder(models.Model):
             approval = approvals_used.get(order.id)
             if approval:
                 order.message_post(body=_(
-                    "Confirmed above the credit limit using approval %(req)s "
-                    "(approved by %(user)s).",
-                    req=approval.name, user=approval.decided_by.name))
+                    "Confirmed above the credit limit using approval "
+                    "request %s.", approval.name))
         return res

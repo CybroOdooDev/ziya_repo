@@ -1,6 +1,6 @@
 {
     'name': 'Sale Credit Limit Strict',
-    'version': '18.0.1.4.1',
+    'version': '18.0.1.6.1',
     'category': 'Sales',
     'summary': 'Credit limit warning and block based on receivable + current order only',
     'description': """
@@ -16,26 +16,22 @@ Delivery (stock.picking) check:
    (recalculated using the actual done quantities, which may be higher than
    the originally ordered quantities) would push the partner's receivable
    above their credit limit.
-Approval workflow:
- * When confirmation is blocked, the validation message has a "Submit for
-   Approval" button (a "Request Credit Approval" button also exists on the
-   order form).
- * Approvers are configured as a hierarchy (Sales > Configuration > Credit
-   Approval Levels). Each level can approve an excess up to a maximum amount;
-   higher levels can approve everything below them.
- * Eligible approvers get an inbox notification and a To-Do activity, and
-   approve/reject from Sales > Orders > Credit Approvals.
- * An approved request lets the order be confirmed and delivered above the
-   limit. Increasing the order total afterwards invalidates the approval.
+Override through the Enterprise Approvals app:
+ * The blocking message has a "Submit for Approval" button that opens a
+   pre-filled Approvals request (Reference = order number).
+ * A "Credit Limit Override" Approval Type is created automatically; add
+   its approvers in Approvals > Configuration > Approval Types.
+ * The order shows a "Credit Approval" smart button and a status banner, and
+   the approval history (submitted/approved/refused...) is logged in its
+   chatter.
+ * Once the request is approved the order can be confirmed and delivered.
 Requires "Customer Credit Limit" to be enabled in Invoicing settings.
 """,
-    'depends': ['sale', 'account', 'sale_stock', 'mail'],
+    'depends': ['sale', 'account', 'sale_stock', 'approvals'],
     'data': [
         'security/security.xml',
-        'security/ir.model.access.csv',
-        'data/ir_sequence_data.xml',
-        'views/credit_approval_wizard_views.xml',
-        'views/credit_approval_views.xml',
+        'data/approval_category.xml',
+        'views/approval_actions.xml',
         'views/sale_order_views.xml',
     ],
     'assets': {
@@ -44,5 +40,4 @@ Requires "Customer Credit Limit" to be enabled in Invoicing settings.
         ],
     },
     'installable': True,
-    'license': 'LGPL-3',
 }

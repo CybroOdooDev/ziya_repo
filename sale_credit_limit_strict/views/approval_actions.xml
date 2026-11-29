@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Opens a new Approvals request; the defaults come from the
+         "Submit for Approval" button of the validation message. -->
+    <record id="action_credit_override_request" model="ir.actions.act_window">
+        <field name="name">Credit Limit Override Request</field>
+        <field name="res_model">approval.request</field>
+        <field name="view_mode">form</field>
+        <field name="target">current</field>
+    </record>
+</odoo>
